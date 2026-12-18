@@ -785,6 +785,20 @@ static void NativeExtensionTab(Tab* tab, CefRefPtr<CefDictionaryValue> info) {
   // this page (patch 0119): Yab brings that window to the front. An SDK
   // without 0119 never asks.
   if ([copy[@"requestedKind"] isEqual:@"focus"]) { Event(@"tab.extensionFocus", tab, @{}); return; }
+  // chrome.windows.update({left, top, width, height}) on a window Yab shows
+  // (patch 0138): Yab moves or resizes that window. Only the sides the
+  // extension gave are passed on; an SDK without 0138 never asks.
+  if ([copy[@"requestedKind"] isEqual:@"bounds"]) {
+    NSMutableDictionary* bounds = [NSMutableDictionary dictionary];
+    for (NSString* side in @[@"left", @"top", @"width", @"height"]) {
+      if (![copy[side] isKindOfClass:NSNumber.class]) continue;
+      int value = [copy[side] intValue];
+      if (value < -100000 || value > 100000) continue;
+      bounds[side] = @(value);
+    }
+    if (bounds.count) Event(@"tab.extensionBounds", tab, bounds);
+    return;
+  }
 #if defined(CEF_YAB_EXTENSION_SIDE_PANEL_VERSION)
   // chrome.sidePanel.open() for this page (patch 0095): Chrome's own panel
   // would open in the concealed Browser, so Yab shows this exact page of the

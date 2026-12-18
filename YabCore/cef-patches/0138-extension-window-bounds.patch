@@ -1,0 +1,90 @@
+diff --git a/cef/libcef/browser/views/external_host_mac.mm b/cef/libcef/browser/views/external_host_mac.mm
+index 01ebf27..c8e3083 100644
+--- a/cef/libcef/browser/views/external_host_mac.mm
++++ b/cef/libcef/browser/views/external_host_mac.mm
+@@ -978,6 +978,25 @@ void WindowFocusRequested(content::WebContents* contents) {
+   handler->OnExtensionTabCreated(browser.get(), value);
+ }
+ 
++// chrome.windows.update({left, top, width, height}) on a window the client
++// presents, named by one of its pages: the client moves or resizes that
++// window. Chrome's numbers, in screen points from the top left of the
++// primary display; only the sides the extension gave are sent.
++void WindowBoundsRequested(content::WebContents* contents,
++                           std::optional<int> left, std::optional<int> top,
++                           std::optional<int> width, std::optional<int> height) {
++  CefRefPtr<CefBrowserHostBase> browser;
++  auto handler = DisplayHandlerFor(contents, &browser);
++  if (!handler) return;
++  auto value = CefDictionaryValue::Create();
++  value->SetString("requestedKind", "bounds");
++  if (left) value->SetInt("left", *left);
++  if (top) value->SetInt("top", *top);
++  if (width) value->SetInt("width", *width);
++  if (height) value->SetInt("height", *height);
++  handler->OnExtensionTabCreated(browser.get(), value);
++}
++
+ // chrome.sidePanel.open() for a page the client presents: the client shows
+ // the extension's panel for that page, as with "activate" above, on the
+ // page's own browser. Without a display handler Chrome keeps its own path.
+@@ -1123,6 +1142,7 @@ void InstallExtensionHooks() {
+   hooks.tab_activate_requested = &TabActivateRequested;
+   hooks.tab_operation = &TabOperationRequested;
+   hooks.window_focus_requested = &WindowFocusRequested;
++  hooks.window_bounds_requested = &WindowBoundsRequested;
+   hooks.side_panel_open = &SidePanelOpen;
+   InstallConsentHooks();
+   InstallPrintHooks();
+diff --git a/chrome/browser/extensions/api/tabs/windows_api.cc b/chrome/browser/extensions/api/tabs/windows_api.cc
+index 31cf492..9c78de2 100644
+--- a/chrome/browser/extensions/api/tabs/windows_api.cc
++++ b/chrome/browser/extensions/api/tabs/windows_api.cc
+@@ -1338,6 +1338,20 @@ bool WindowsUpdateFunction::UpdateWindowState(
+     if (!weak_browser || !weak_window_controller) {
+       return false;
+     }
++    // Yab: the bounds above are the concealed producer's, which nobody
++    // sees; windows.get answers with them, as Chrome does. The window the
++    // person sees is the embedder's, so it hears the same request.
++    content::WebContents* bounds_page = window_controller->GetActiveTab();
++    auto* bounds_model = ExternalTabModel::Get(bounds_page);
++    if (bounds_model && bounds_model->embedded()) {
++      if (auto resize = GetExternalExtensionHooks().window_bounds_requested) {
++        resize(bounds_page, params.update_info.left, params.update_info.top,
++               params.update_info.width, params.update_info.height);
++      }
++      if (!weak_browser || !weak_window_controller) {
++        return false;
++      }
++    }
+   }
+ 
+   // Yab: an embedder's window (its pages in concealed producers) is the
+diff --git a/chrome/browser/extensions/external_action_origin.h b/chrome/browser/extensions/external_action_origin.h
+index 7f99425..36c47cb 100644
+--- a/chrome/browser/extensions/external_action_origin.h
++++ b/chrome/browser/extensions/external_action_origin.h
+@@ -3,6 +3,7 @@
+ #define CHROME_BROWSER_EXTENSIONS_EXTERNAL_ACTION_ORIGIN_H_
+ 
+ #include <memory>
++#include <optional>
+ #include <string>
+ #include <utility>
+ #include "base/values.h"
+@@ -48,6 +49,14 @@ struct ExternalExtensionHooks {
+   // Yab: chrome.windows.update({focused: true}) on an embedder's window, named
+   // by one of its pages: the embedder brings that window to the front.
+   void (*window_focus_requested)(content::WebContents*) = nullptr;
++  // Yab: chrome.windows.update({left, top, width, height}) on an embedder's
++  // window, named by one of its pages: the embedder moves or resizes that
++  // window. Only the sides the extension gave are set; the rest are nullopt.
++  void (*window_bounds_requested)(content::WebContents*,
++                                  std::optional<int> left,
++                                  std::optional<int> top,
++                                  std::optional<int> width,
++                                  std::optional<int> height) = nullptr;
+   // Conceal an externally presented original action widget before Show().
+   // False cancels showing. Ordinary Chrome popup paths never call this.
+   bool (*popup_before_show)(content::WebContents*, views::Widget*) = nullptr;

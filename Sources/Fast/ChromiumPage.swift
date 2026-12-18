@@ -1298,6 +1298,17 @@ final class ChromiumPage: YabTextCheckingView, PageHandle, PageAudioControl {
                     window.makeKeyAndOrderFront(nil)
                 }
             }
+        case "tab.extensionBounds":
+            // chrome.windows.update({left, top, width, height}) (CEF patch
+            // 0138): the browser window this page is in moves or resizes, as a
+            // Chromium browser's does. An extension's own popup window keeps
+            // the frame Yab gives it under its pin.
+            if let tab, ChromiumExtensionWindow.showing(tab) == nil,
+               let request = ExtensionWindowBounds.request(p),
+               let browser = tab.delegate as? Browser,
+               let window = BrowserWindows.shared.window(for: browser) {
+                ExtensionWindowBounds.apply(request, to: window)
+            }
         case "extension.sidePanelOpen":
             // chrome.sidePanel.open() for this page (CEF patch 0095).
             if #available(macOS 15.4, *), let tab, let panel = ChromiumSidePanel.requested(p) {
